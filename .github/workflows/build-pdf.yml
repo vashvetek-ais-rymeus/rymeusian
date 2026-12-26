@@ -1,0 +1,44 @@
+# main の文書が変わったら、main の PDF(赤枠なし)を作り直す。
+name: Build PDF
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "**.typ"
+      - "fonts/**"
+      - "images/**"
+      - ".github/scripts/**"
+      - ".github/workflows/build-pdf.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-pdf
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Install fonts and tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-noto-cjk fonts-noto-cjk-extra
+          pip install --quiet -r .github/scripts/requirements.txt
+
+      - run: python3 .github/scripts/build_pdf.py
+
+      - name: Commit the PDFs
+        run: |
+          if git diff --quiet -- '*.pdf'; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qm "Rebuild PDFs" -- '*.pdf'
+          git pull -q --rebase origin main
+          git push -q origin HEAD:main

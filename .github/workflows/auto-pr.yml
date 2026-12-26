@@ -1,0 +1,55 @@
+# 文書を変えたブランチが push されたら PR を作り、赤枠つきの差分(pdf-diff.yml)を動かす。
+# PR がもうあるときは何もしない(追加の push では pdf-diff.yml が自分で動く)。
+name: Auto PR
+
+on:
+  push:
+    branches-ignore: [main, pdf-diff]
+    paths:
+      - "**.typ"
+      - "fonts/**"
+      - "images/**"
+      - ".github/workflows/auto-pr.yml"
+
+permissions:
+  contents: read
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: auto-pr-${{ github.ref }}
+
+jobs:
+  open:
+    if: "!github.event.deleted"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BRANCH: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Open a pull request
+        run: |
+          owner=${GITHUB_REPOSITORY%%/*}
+          open=$(gh api -X GET "repos/$GITHUB_REPOSITORY/pulls" -f state=open -f base=main -f head="$owner:$BRANCH" --jq length)
+          if [ "$open" != 0 ]; then echo "PR はもうある"; exit 0; fi
+          if git diff --quiet origin/main...HEAD; then echo "main との差がない"; exit 0; fi
+          git log -1 --no-merges --format=%s origin/main..HEAD > "$RUNNER_TEMP/title"
+          {
+            echo "## 概要"
+            git log --reverse --no-merges --format='- %s' origin/main..HEAD
+            echo
+            echo "変わった所は、下に付く「PDF の差分」のコメントに赤枠で出る。main の PDF は、マージしたあとに自動で作り直される。"
+            echo
+            echo "---"
+            echo "_push されたブランチから自動で作成_"
+          } > "$RUNNER_TEMP/body"
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls" -F title=@"$RUNNER_TEMP/title" -F body=@"$RUNNER_TEMP/body" \
+            -f head="$BRANCH" -f base=main --jq .number)
+          echo "PR #$pr"
+          # Actions が作った PR では pull_request の workflow が動かないので、ここから動かす
+          gh workflow run pdf-diff.yml --ref main -f pr="$pr"

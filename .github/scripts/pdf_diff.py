@@ -1,10 +1,10 @@
-"""2つの版の Typst 文書を PDF にして比べ、変わった所を赤枠で囲んだ画像と PR コメントの本文を作る。
+"""2つの版の Typst 文書を PDF にして比べ、変わった所を赤枠で囲んだ PDF・画像と PR コメントの本文を作る。
 
 使い方: python3 .github/scripts/pdf_diff.py <前の版のフォルダ> <後の版のフォルダ> <出力フォルダ>
 
 - 対象は、同じ名前の .pdf が横にある .typ(rymeusian.typ、verification/syntax-patterns.typ など)。
-- リポジトリの PDF には触らない。赤枠が付くのは出力フォルダの画像だけ。
-- 本文の {{IMG}} は、画像の置き場所が決まってから workflow が URL に置き換える。
+- リポジトリの PDF には触らない。赤枠が付くのは出力フォルダの PDF と画像だけ。
+- 本文の {{IMG}} と {{PDF}} は、画像と PDF の置き場所が決まってから workflow が URL に置き換える。
 """
 
 import collections
@@ -163,6 +163,8 @@ def draw(doc, boxes, out, stem):
         name = f"{stem}-p{n + 1:02d}.png"
         page.get_pixmap(dpi=DPI).save(out / name)
         files.append((n + 1, name))
+    if files:
+        doc.save(out / f"{stem}.pdf", garbage=3, deflate=True)
     return files
 
 
@@ -214,6 +216,9 @@ def compare(name, base, head, out, tmp):
         return [f"### {pdf}", "", "見た目の変更なし。", ""]
     md = [f"### {pdf}", "", f"変更 {len(hs)} か所、{len(fb)} ページ（全 {len(b)} ページ）。" if hs
           else f"文字の変更なし。図・線・余白などの変更が {len(fb)} ページ。", ""]
+    links = [f"[{title}の PDF（赤枠つき）]({{{{PDF}}}}/{stem}-{kind}.pdf)"
+             for title, kind, files in (("変更後", "after", fb), ("変更前", "before", fa)) if files]
+    md += ["**" + " ／ ".join(links) + "**", ""]
     if hs:
         md += ["<details><summary>変更の一覧</summary>", "", "| ページ | 前 | 後 |", "|---|---|---|"]
         for a0, a1, b0, b1 in hs[:MAX_LIST]:
@@ -234,7 +239,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     names = sorted({str(p.relative_to(root)) for root in (base, head) for p in root.rglob("*.typ")
                     if p.with_suffix(".pdf").exists()})
-    md = ["<!-- pdf-diff -->", "## PDF の差分", "", "変わった所を赤枠で囲んだ画像。リポジトリの PDF に赤枠は入らない。", ""]
+    md = ["<!-- pdf-diff -->", "## PDF の差分", "", "変わった所を赤枠で囲んだ PDF と画像。main の PDF は赤枠のないきれいな版。", ""]
     with tempfile.TemporaryDirectory() as tmp:
         for name in names:
             md += compare(name, base, head, out, pathlib.Path(tmp))

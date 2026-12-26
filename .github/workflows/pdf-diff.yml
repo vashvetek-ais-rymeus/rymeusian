@@ -1,5 +1,5 @@
-# PR で変わった所を赤枠で囲んだ画像にして、PR のコメントに出す。
-# 赤枠の画像は pdf-diff ブランチに置く。main の PDF には赤枠を入れない。
+# PR で変わった所を赤枠で囲んだ PDF と画像を作り、PR のコメントに出す。
+# 赤枠の PDF と画像は pdf-diff ブランチに置く。main の PDF には赤枠を入れない。
 name: PDF diff
 
 on:
@@ -79,14 +79,16 @@ jobs:
                 git -C "$site" checkout -q --orphan pdf-diff-new
                 git -C "$site" rm -rfq .
               fi
-              mkdir -p "$site/$dir"; cp "$out"/*.png "$site/$dir/"
+              mkdir -p "$site/$dir"; cp "$out"/*.png "$out"/*.pdf "$site/$dir/"
               git -C "$site" add -A
               git -C "$site" diff --cached --quiet || git -C "$site" commit -qm "PR #$PR: ${HEAD_SHA::7}"
               if git -C "$site" push -q origin HEAD:refs/heads/pdf-diff; then ok=1; break; fi
               sleep $((try * 2))
             done
             test "${ok:-}" = 1
-            sed -i "s#{{IMG}}#https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$(git -C "$site" rev-parse HEAD)/$dir#g" "$out/comment.md"
+            sha=$(git -C "$site" rev-parse HEAD)
+            sed -i -e "s#{{IMG}}#https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$sha/$dir#g" \
+              -e "s#{{PDF}}#https://github.com/$GITHUB_REPOSITORY/blob/$sha/$dir#g" "$out/comment.md"
           fi
           id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" \
             --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- pdf-diff -->")))][0].id // empty')

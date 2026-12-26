@@ -3,11 +3,11 @@
 
 使い方: python3 verification/syntax_patterns.py  ->  verification/syntax-patterns-data.typ
 
-判定に使う規則は Google ドキュメント「リュメウス語文法書(仮)」(2026/12/05 更新版)から取ったもの:
+判定に使う規則は Google ドキュメント「リュメウス語文法書(仮)」(2026/12/26 更新版)から取ったもの:
 - 前置詞はすべて a- で始まり、名詞の前に置かれて格を示す。前置詞のない名詞は主格補語。
 - 語順はある程度自由に組み替えてよい。既知の構成単位は省略してよい。
-- 修飾される語-修飾する語の順(後置修飾)。対名詞修飾句(ais 句・-is・飾名形・名詞節)は
-  必ず被修飾名詞の直後に置く。
+- 修飾される語-修飾する語の順(後置修飾)。対名詞修飾句(形容詞タイプ -in、名詞タイプ ais 句・-is、
+  節タイプ zea・zua)は必ず被修飾名詞の直後に、対形容詞修飾句は必ず被修飾形容詞の直後に置く。
 - 述語は動詞部分(動詞、または接続詞 i で結ばれた動詞)と修飾部分(飾動形 -ic の形容詞)からなる。
   修飾部分は補語を挟んで離れてもよいが、動詞部分より後ろに置く。修飾部分の形容詞は
   さらに形容詞で修飾されることがある(その場合はそれらまでが修飾部分)。
@@ -15,25 +15,38 @@
 - foa は文中のどこに置いてもよい。疑問語は dr- で始まる。
 - コピュラ zet は対格を要求する(vak zet an fometok.)。形容詞の終止形は形容詞補語になる。
 - 重文: 節どうしを等位接続詞(ir ʃar ber dir zer)で結ぶ。ir は名詞どうしも結ぶ。
-- 複文: 不完全名詞節 zea(名詞の直後。節の中に名詞の抜けた箇所が1つある)、
-  完全名詞節・引用補語 zua、節補語 aofa(どちらも節の中に抜けがない)。
+- 複文: 対名詞修飾句の節タイプは、不完全名詞節 zea(節の中に名詞の抜けた箇所が1つある)と
+  完全名詞節 zua(抜けがない)。節補語は、付加節補語(aofa aoʃa dua fiktea ʃaktea apea)と
+  引用節補語 zoa(どちらも節の中に抜けがない)。
+
+規則上作れない文は組み合わせに入れず、EXCLUDED に理由を付けて書き出す。
 """
 
 import itertools
 import pathlib
+import re
 
 PREPS = {
     "an": "対格補語", "aof": "向格補語", "aoʃ": "奪格補語", "ap": "地格補語",
     "ant": "具格補語", "air": "共格補語", "ak": "因格補語",
 }
 VERBS = {"paset", "pasat", "set", "sat", "sit", "zet", "zat", "cet", "erpaset", "gepaset",
-         "ergepaset", "gekbat", "gezset"}
+         "ergepaset", "gekbat", "gezset", "fat", "fet", "ʃet", "tapet"}
+INTRANS = {"set", "sat", "sit"}          # 自動詞。対格補語を取らない
 NOUNS = {"vak", "suk", "nok", "nek", "rof", "fometok", "vapenon", "foirsetek", "drok", "drek",
-         "dresp", "kesp", "hek", "kiruz", "poʃ", "nasp", "sonus", "nak"}
+         "dresp", "kesp", "hek", "kiruz", "poʃ", "nasp", "sonus", "nak", "nesp", "taʃent", "gok"}
+IN = {"grain"}                           # 飾名形(名詞を修飾)
+IS = {"nokis", "vakis"}                  # 小属格(名詞を修飾)
 IC = {"graic", "nokaic", "mic"}          # 飾動形(動詞・形容詞を修飾)。mic は mien の飾動形
 EN = {"graen", "kaven"}                  # 終止形(形容詞補語)
 COORD = {"ir", "ʃar", "ber", "dir", "zer"}
-SUBORD = {"zea": "不完全名詞節", "zua": "引用補語", "aofa": "節補語"}
+ADJUNCT = ["aofa", "aoʃa", "dua", "fiktea", "ʃaktea", "apea"]
+SUBORD = {"zea": "不完全名詞節", "zua": "完全名詞節", "zoa": "引用節補語",
+          **{c: "付加節補語" for c in ADJUNCT}}
+NEEDS_HEAD = {"zea", "zua"}              # 名詞の直後にしか置けない従位接続詞
+
+
+VALENCY = "自動詞が対格補語を取る読み"
 
 
 def tokenize(sentence):
@@ -44,6 +57,27 @@ def tokenize(sentence):
         if w.endswith(","):
             out.append(",")
     return out
+
+
+def take_modifiers(toks, i, grp, notes):
+    """名詞の後ろに続く対名詞修飾句と否定 min を grp に取り込み、次の位置を返す。"""
+    after_noun = True                    # 直前が修飾を受けられる名詞かどうか
+    while i < len(toks):
+        t = toks[i]
+        if t == "min":
+            grp.append(t); i += 1
+            continue
+        if t in IN or t in IS:
+            step = [t]
+        elif t == "ais" and i + 1 < len(toks) and toks[i + 1] in NOUNS:
+            step = toks[i:i + 2]
+        else:
+            break
+        if not after_noun:
+            notes.append(f"2つ目の対名詞修飾句 {' '.join(step)} が被修飾名詞の直後にない(1つの名詞に2つ付けるときの規則がない)")
+        grp += step; i += len(step)
+        after_noun = t == "ais"
+    return i
 
 
 def parse_clause(toks, mode="main"):
@@ -60,13 +94,7 @@ def parse_clause(toks, mode="main"):
         elif t in PREPS:
             if i + 1 < len(toks) and (toks[i + 1] in NOUNS or toks[i + 1].startswith("〔")):
                 grp = [t, toks[i + 1]]; i += 2
-                while i < len(toks) and (toks[i] == "min" or toks[i] == "ais"):
-                    if toks[i] == "ais" and i + 1 < len(toks) and toks[i + 1] in NOUNS:
-                        grp += ["ais", toks[i + 1]]; i += 2
-                    elif toks[i] == "min":
-                        grp.append("min"); i += 1
-                    else:
-                        break
+                i = take_modifiers(toks, i, grp, notes)
                 units.append((PREPS[t], grp))
             elif mode == "rel":
                 gaps += 1; units.append((PREPS[t], [t, "＿"])); i += 1
@@ -98,13 +126,7 @@ def parse_clause(toks, mode="main"):
             units.append(("形容詞補語", [t])); i += 1
         elif t in NOUNS or t.startswith("〔"):
             grp = [t]; i += 1
-            while i < len(toks) and toks[i] in ("min", "ais"):
-                if toks[i] == "ais" and i + 1 < len(toks) and toks[i + 1] in NOUNS:
-                    grp += ["ais", toks[i + 1]]; i += 2
-                elif toks[i] == "min":
-                    grp.append("min"); i += 1
-                else:
-                    break
+            i = take_modifiers(toks, i, grp, notes)
             units.append(("主格補語", grp))
         elif t in ("min", "mic"):
             problems.append(f"{t} の位置が不正"); i += 1
@@ -118,6 +140,8 @@ def parse_clause(toks, mode="main"):
         notes.append("述語がない(省略された述語を文脈で補う)")
     if roles.count("主格補語") > 1:
         problems.append("前置詞のない名詞が2つあり、どちらが主格補語か形で決まらない")
+    if "対格補語" in roles and any(r == "述語" and w[-1] in INTRANS for r, w in units):
+        notes.append(VALENCY)
     for r in set(roles) - {"主格補語", "述語", "疑問", "?", "述語(修飾部分)"}:
         if roles.count(r) > 1 and not r.startswith("〔"):
             problems.append(f"{r}が2つある")
@@ -140,7 +164,7 @@ def readings(toks):
     for j, t in enumerate(toks):
         if t in SUBORD:
             kind = SUBORD[t]
-            if t == "zea" and (j == 0 or not (toks[j - 1] in NOUNS)):
+            if t in NEEDS_HEAD and (j == 0 or not (toks[j - 1] in NOUNS)):
                 return []
             ends = [k for k in range(j + 2, len(toks) + 1)]
             if "," in toks[j:]:
@@ -152,8 +176,8 @@ def readings(toks):
                 su, sp, sn = parse_clause(sub, "rel" if t == "zea" else "comp")
                 if sp:
                     continue
-                if t == "zea":
-                    main = toks[:j - 1] + [f"〔{toks[j - 1]}+zea節〕"] + rest
+                if t in NEEDS_HEAD:
+                    main = toks[:j - 1] + [f"〔{toks[j - 1]}+{t}節〕"] + rest
                 else:
                     main = toks[:j] + [f"《{kind}》"] + rest
                 for desc, notes in readings(main):
@@ -197,43 +221,47 @@ def readings(toks):
     return out
 
 
-# 規則が決まっていない、または意味が変わるため人の判断が要るもの(形の上では読める)
-UNDEFINED = {
-    "vak ais nok": "ais 句を別の名詞の直後に動かすと修飾先が変わる(対名詞修飾句は被修飾名詞と一体で動かす必要がある)",
-}
+# 規則上作れない文。組み合わせには入れず、理由を付けて資料に載せる。(文の型, 例, 理由)
+EXCLUDED = [
+    ("コピュラ zet の補語に an を付けない文", "vak zet fometok.",
+     "コピュラは対格を要求する"),
+    ("修飾部分を動詞部分より前に置いた文", "vak graic paset an nek.",
+     "後置修飾の原則により、修飾部分は動詞部分より後ろに置く"),
+    ("ais 句を被修飾名詞から離した文", "ais nok vak paset an rof.",
+     "対名詞修飾句は必ず被修飾名詞の直後に置く"),
+    ("zea 節の中に名詞の抜けがない文", "vak paset an hek zea nok gekbat an rof.",
+     "不完全名詞節には名詞の抜けが1つある"),
+    ("被修飾名詞のない zua 節で引用を示す文", "vak fat zua nok paset an rof.",
+     "zua は完全名詞節(対名詞修飾句)を作る。引用節補語の従位接続詞は zoa"),
+    ("ゾヌス方言の最終補語の倒置", "vak paset nek an.",
+     "第3章第2節で方言として認められたが、本書は標準リュメウス語を扱う"),
+]
 
 
 def mk(label, constituents):
     s = " ".join(constituents) + "."
-    rs = readings(tokenize(s))
     uniq = {}
-    for d, n in rs:
+    for d, n in readings(tokenize(s)):
         uniq.setdefault(d, n)
-    notes = []
     if not uniq:
-        toks = tokenize(s)
-        status = "破綻"; roles = "読み取れない"
-        if "zea" in toks:
-            notes = ["zea 節の中に名詞の抜けがなく、不完全名詞節として読めない"]
-        else:
-            notes = parse_clause(toks)[1] or ["どの区切り方でも規則どおりに読めない"]
-    elif len(uniq) == 1:
+        raise ValueError(f"規則上作れない文を生成した: {s}")
+    if len(uniq) == 1:
         (roles, n), = uniq.items()
         status = "要確認" if n else "OK"
         notes = list(dict.fromkeys(n))
     else:
-        clean = [d for d, n in uniq.items() if not any(x.startswith("述語がない") for x in n)]
         roles = "\n".join(f"読み{i + 1}: {d}" for i, d in enumerate(uniq))
-        if len(clean) == 1:
+        natural = [n for n in uniq.values() if VALENCY not in n]
+        full = [n for n in natural if not any(x.startswith("述語がない") for x in n)]
+        if len(natural) == 1:
+            status = "要確認"; notes = ["形では複数に読めるが、自動詞は対格補語を取らないので、動詞の意味から1つに決まる"]
+        elif len(full) == 1:
             status = "要確認"; notes = ["述語を省略したとみなす別の読みも成り立つ"]
         else:
             status = "破綻"; notes = [f"区切り方・修飾先によって {len(uniq)} 通りに読める"]
         for n in uniq.values():
-            notes += [x for x in n if not x.startswith("述語がない")]
+            notes += [x for x in n if x != VALENCY and not x.startswith("述語がない")]
         notes = list(dict.fromkeys(notes))
-    for key, why in UNDEFINED.items():
-        if key in s and status == "OK":
-            status = "要確認"; notes.append(why)
     return {"label": label, "sentence": s, "roles": roles, "status": status, "problems": notes}
 
 
@@ -278,7 +306,6 @@ rows = []
 preds = [
     ("動詞のみ", ["paset"], []), ("動詞 i 動詞", ["cet i paset"], []),
     ("修飾部分を動詞の直後", ["paset graic"], []), ("修飾部分を補語の後ろ", ["paset"], ["graic"]),
-    ("修飾部分を動詞より前", ["graic paset"], []),
     ("否定を補語の後ろ", ["paset"], ["mic"]),
     ("飾動形+否定", ["paset graic mic"], []), ("否定+飾動形", ["paset mic graic"], []),
     ("動詞 i 動詞+否定", ["cet i paset mic"], []), ("形容詞を修飾する形容詞", ["paset graic nokaic"], []),
@@ -287,7 +314,7 @@ for lab, p, tail in preds:
     for order_name, parts in [("SVO", [S] + p + [O] + tail), ("OVS", [O] + p + [S] + tail)]:
         rows.append(mk(f"{lab}・{order_name}", parts))
 add_section("C", "述語の組み立て × 語順",
-            "述語の動詞部分(動詞の連結)と修飾部分(飾動形の形容詞、否定 mic)を組み合わせ、修飾部分を動詞の直後・補語の後ろ・動詞の前に置いた。基本語順と逆の語順の両方で並べた。",
+            "述語の動詞部分(動詞の連結)と修飾部分(飾動形の形容詞、否定 mic)を組み合わせ、修飾部分を動詞の直後と補語の後ろに置いた。基本語順と逆の語順の両方で並べた。",
             rows)
 
 # D. 態(すべての並べ方)
@@ -312,14 +339,13 @@ add_section("D", "態 × すべての並べ方",
 
 # E. コピュラと形容詞補語
 rows = []
-for lab, comp in [("補語に an を付けない", "fometok"), ("補語に an を付ける", "an fometok"),
-                  ("形容詞終止形の補語", "graen")]:
+for lab, comp in [("名詞の補語(an)", "an fometok"), ("形容詞終止形の補語", "graen")]:
     for perm in itertools.permutations([("S", "vak"), ("V", "zet"), ("C", comp)]):
         rows.append(mk(f"{lab}・{''.join(k for k, _ in perm)}", [w for _, w in perm]))
 rows.append(mk("SVOC・形容詞補語のみ", ["nok", "gezset", "an vak", "kaven"]))
 rows.append(mk("SVOC・形容詞補語+飾動形", ["nok", "gezset", "an vak", "kaven", "graic"]))
 add_section("E", "コピュラ zet・形容詞補語 × 語順",
-            "「私は学生だ」の補語を an なし・an あり・形容詞の3通りにし、6通りの並べ方と掛け合わせた。あわせて、SVOC 型の形容詞補語(nok gezset an vak kaven graic.)を確かめた。",
+            "「私は学生だ」の補語を an の付いた名詞・形容詞の2通りにし、6通りの並べ方と掛け合わせた。あわせて、SVOC 型の形容詞補語(nok gezset an vak kaven graic.)を確かめた。",
             rows)
 
 # F. 斜格補語の位置と並び
@@ -336,18 +362,20 @@ add_section("F", "斜格補語 × 位置・並び",
             "自動詞文(因格は受動文)に斜格補語を1つ足し、置ける位置すべてに置いた。あわせて、補語を2つ並べたときの順序の入れ替えを確かめた。",
             rows)
 
-# G. 大属格 ais の位置
+# G. 対名詞修飾句
 rows = []
-for lab, parts in [
-    ("修飾先の直後", ["vak", "paset", "an rof ais nok"]),
-    ("補語ごと文頭へ", ["an rof ais nok", "vak", "paset"]),
-    ("ais 句だけ文頭へ", ["ais nok", "vak", "paset", "an rof"]),
-    ("ais 句を述語の直後へ", ["vak", "paset", "ais nok", "an rof"]),
-    ("ais 句を主格補語の直後へ", ["vak ais nok", "paset", "an rof"]),
-]:
-    rows.append(mk(lab, parts))
-add_section("G", "大属格 ais の位置",
-            "名詞を修飾する ais 句(「彼の」)を、修飾先から離して置いた場合を確かめた。",
+mods = [("形容詞 -in", "grain"), ("大属格 ais", "ais nok"), ("小属格 -is", "nokis"), ("-in と ais を重ねる", "grain ais nok")]
+for name, m in mods:
+    for lab, parts in [
+        ("主格補語", [f"rof {m}", "erpaset", "ak vak"]),
+        ("対格補語", ["vak", "paset", f"an rof {m}"]),
+        ("文頭の対格補語", [f"an rof {m}", "vak", "paset"]),
+        ("向格補語", ["vak", "set", f"aof kesp {m}"]),
+    ]:
+        rows.append(mk(f"{name}・{lab}", parts))
+rows.append(mk("大属格の中に小属格", ["vak", "tapet", "an taʃent ais gok vakis"]))
+add_section("G", "対名詞修飾句 × 修飾される名詞の位置",
+            "名詞を修飾する句(形容詞タイプの -in、名詞タイプの ais 句と -is、その重ね合わせ)を、主格・対格・向格の補語の名詞に付け、対格補語は文頭に出した形も確かめた。節タイプ(zea・zua)は表 I で扱う。",
             rows)
 
 # H. 重文
@@ -364,29 +392,42 @@ add_section("H", "重文 × 等位接続詞",
 
 # I. 複文
 rows = []
-rows.append(mk("zea・節内の対格が抜け", ["vak paset an hek", "zea", "nok gekbat an"]))
+FULL = "nok paset an rof"
+clauses = [(c, ["vak paset an nek", c], FULL) for c in ADJUNCT] + [
+    ("zoa", ["vak fat", "zoa"], FULL),
+    ("zea", ["vak paset an hek", "zea"], "nok gekbat an"),
+    ("zua", ["vak fet an hek", "zua"], "nok pasat an rof"),
+]
+for c, head, sub in clauses:
+    rows.append(mk(f"{c}・節が文末", head + [sub]))
+    rows.append(mk(f"{c}・節の後ろに補語", head + [sub, "ap nasp"]))
+    rows.append(mk(f"{c}・節を , で閉じて補語", head + [sub + ",", "ap nasp"]))
 rows.append(mk("zea・節内の主格が抜け", ["vak paset an hek", "zea", "paset an rof"]))
-rows.append(mk("zea・節の後ろに補語が続く", ["vak paset an hek", "zea", "nok gekbat an", "ap nasp"]))
-rows.append(mk("zea・節を , で閉じて補語が続く", ["vak paset an hek", "zea", "nok gekbat an,", "ap nasp"]))
-rows.append(mk("zea・抜けがない", ["vak paset an hek", "zea", "nok gekbat an rof"]))
-rows.append(mk("zua・引用補語", ["vak paset", "zua", "nok paset an rof"]))
-rows.append(mk("aofa・節補語", ["vak paset an nek", "aofa", "nok paset mic"]))
-rows.append(mk("aofa・節の後ろに補語が続く", ["vak set", "aofa", "nok paset", "ap nasp"]))
-add_section("I", "複文 × 従位接続詞",
-            "不完全名詞節 zea(節の中に抜けが1つ)、引用補語 zua、節補語 aofa で節を組み込んだ。従属節の終わりに印がないため、節の後ろに補語が続く場合の区切り方も確かめた。",
+for c, main in [("aofa", "vak set"), ("zoa", "vak fat")]:
+    rows.append(mk(f"{c}・節を文頭に出す", [c, FULL, main]))
+    rows.append(mk(f"{c}・節を文頭に出し , で閉じる", [c, FULL + ",", main]))
+rows.append(mk("aofa・節の後ろに修飾部分", ["vak paset an nek", "aofa", "nok paset", "mic"]))
+rows.append(mk("aofa・節を , で閉じて修飾部分", ["vak paset an nek", "aofa", "nok paset,", "mic"]))
+rows.append(mk("文法書の例・aofa", ["vak set aof nesp", "aofa", "vak paset an nek"]))
+rows.append(mk("文法書の例・ʃaktea(述語を省略)", ["vak paset an nek", "ʃaktea", "an nak"]))
+rows.append(mk("文法書の例・zoa", ["vak fat", "zoa", "ʃet i paset an nek"]))
+add_section("I", "複文：従位接続詞 × 節の位置",
+            "付加節補語の6語(aofa aoʃa dua fiktea ʃaktea apea)、引用節補語 zoa、名詞節 zea・zua のそれぞれを、節が文末に来る場合、節の後ろに補語が続く場合、節を終句終節符「,」で閉じて補語を続ける場合に置いた。あわせて、節を文頭に出した場合、修飾部分が続く場合、文法書の例文を確かめた。文法書の例文の faktea は、接続詞の一覧にある ʃaktea で組んだ。",
             rows)
 
-# J. ゾヌス方言の最終項の倒置
-rows = []
-rows.append(mk("標準語", ["vak", "paset", "an nek"]))
-rows.append(mk("最終項の倒置(ゾヌス方言)", ["vak", "paset", "nek an"]))
-add_section("J", "ゾヌス方言の最終項の倒置",
-            "Google ドキュメントのメモ「最終項の倒置 vak paset nek an.←ゾヌス方言」を、標準語の規則で読んだ場合を確かめた。",
-            rows)
+
+for kind, example, why in EXCLUDED:      # 除外した文が、判定規則でも読めないことを確かめる
+    if readings(tokenize(example)):
+        raise ValueError(f"除外した文が規則どおりに読めてしまう: {example}")
+
+
+def zenkaku(s):
+    """日本語を含む半角括弧を全角にする。"""
+    return re.sub(r"\(([^()]*[\u3040-\u30ff\u4e00-\u9fff][^()]*)\)", r"（\1）", s)
 
 
 def esc(s):
-    return s.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+    return zenkaku(s).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
 
 
 out = ["// verification/syntax_patterns.py が生成。手で編集しない", "#let sections = ("]
@@ -396,6 +437,10 @@ for key, title, note, rows in rows_out:
         out.append(f'    (label: "{esc(r["label"])}", sentence: "{esc(r["sentence"])}", roles: "{esc(r["roles"])}", '
                    f'status: "{r["status"]}", problems: "{esc("、".join(r["problems"]))}"),')
     out.append("  )),")
+out.append(")")
+out.append("#let excluded = (")
+for kind, example, why in EXCLUDED:
+    out.append(f'  (kind: "{esc(kind)}", example: "{esc(example)}", reason: "{esc(why)}"),')
 out.append(")")
 path = pathlib.Path(__file__).with_name("syntax-patterns-data.typ")
 path.write_text("\n".join(out) + "\n", encoding="utf-8")

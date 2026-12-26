@@ -1,0 +1,97 @@
+# PR で変わった所を赤枠で囲んだ画像にして、PR のコメントに出す。
+# 赤枠の画像は pdf-diff ブランチに置く。main の PDF には赤枠を入れない。
+name: PDF diff
+
+on:
+  pull_request:
+    paths:
+      - "**.typ"
+      - "fonts/**"
+      - "images/**"
+      - ".github/scripts/pdf_diff.py"
+      - ".github/workflows/pdf-diff.yml"
+  # 過去の PR にも出せるように、番号を指定して手動でも動かせる
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: PR の番号
+        required: true
+        type: number
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: pdf-diff-${{ github.event.pull_request.number || inputs.pr }}
+  cancel-in-progress: true
+
+env:
+  PR: ${{ github.event.pull_request.number || inputs.pr }}
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  diff:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install fonts and tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-noto-cjk fonts-noto-cjk-extra
+          pip install --quiet typst==0.15.2 pymupdf==2.3 pillow==13.0.0
+
+      - name: Check out both versions
+        run: |
+          git fetch -q origin "pull/$PR/head"
+          head=$(git rev-parse FETCH_HEAD)
+          base=$(git merge-base "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .base.sha)" "$head")
+          git worktree add -q --detach "$RUNNER_TEMP/base" "$base"
+          git worktree add -q --detach "$RUNNER_TEMP/head" "$head"
+          echo "HEAD_SHA=$head" >> "$GITHUB_ENV"
+
+      - name: Draw red frames
+        run: python3 .github/scripts/pdf_diff.py "$RUNNER_TEMP/base" "$RUNNER_TEMP/head" "$RUNNER_TEMP/out"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pdf-diff
+          path: ${{ runner.temp }}/out
+
+      # fork からの PR は書き込めないので、上の artifact だけにする
+      - name: Post to the pull request
+        if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+        run: |
+          out="$RUNNER_TEMP/out"; site="$RUNNER_TEMP/site"; dir="pr-$PR/${HEAD_SHA::7}"
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if compgen -G "$out/*.png" > /dev/null; then
+            for try in 1 2 3 4 5; do
+              rm -rf "$site"; git worktree prune
+              if git fetch -q origin pdf-diff; then
+                git worktree add -q --detach "$site" FETCH_HEAD
+              else
+                git worktree add -q --detach "$site"
+                git -C "$site" checkout -q --orphan pdf-diff-new
+                git -C "$site" rm -rfq .
+              fi
+              mkdir -p "$site/$dir"; cp "$out"/*.png "$site/$dir/"
+              git -C "$site" add -A
+              git -C "$site" diff --cached --quiet || git -C "$site" commit -qm "PR #$PR: ${HEAD_SHA::7}"
+              if git -C "$site" push -q origin HEAD:refs/heads/pdf-diff; then ok=1; break; fi
+              sleep $((try * 2))
+            done
+            test "${ok:-}" = 1
+            sed -i "s#{{IMG}}#https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$(git -C "$site" rev-parse HEAD)/$dir#g" "$out/comment.md"
+          fi
+          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" \
+            --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- pdf-diff -->")))][0].id // empty')
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$out/comment.md" --jq .html_url
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@"$out/comment.md" --jq .html_url
+          fi

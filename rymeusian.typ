@@ -451,8 +451,8 @@
 })
 
 #pron-box(1, 3, 1, note: [※太字はアクセントのある音節（カタカナ表記ではアクセントのある箇所）を表示],
-  [#strong[vak]], [\[va\`k\]], [#strong[ヴァ]ク], [私],
-  [pa#strong[set]], [\[paze\`t\]], [パ#strong[ゼー]ト], [食べる],
+  [#strong[vak]], [\[vàk\]], [#strong[ヴァ]ク], [私],
+  [pa#strong[set]], [\[pazèt\]], [パ#strong[ゼー]ト], [食べる],
 )
 
 【例外規則】 \
@@ -462,7 +462,7 @@
 - tz, ts \[ t͡s \]：日本語の「ツ」の子音、単独の「z」と同じように発音する。
 
 #pron-box(1, 3, 2,
-  [#strong[rotz]], [\[ɾo\`t͡s\]], [#strong[ロー]ツ], [ローツ《電荷量の基礎単位名》],
+  [#strong[rotz]], [\[ɾòt͡s\]], [#strong[ロー]ツ], [ローツ《電荷量の基礎単位名》],
 )
 
 ◆例外2　有声子音+無声子音 \
@@ -473,14 +473,14 @@
 - gk \[ k \]：単独の「k」と同じように発音する。
 
 #pron-box(1, 3, 3,
-  [#strong[ʃta]rserdt], [\[ʃta\`ɾseɾt\]], [シュ#strong[ター]ルゼルト], [行進（古風な記法。一般的には ʃtarsert）],
+  [#strong[ʃta]rserdt], [\[ʃtàɾseɾt\]], [シュ#strong[ター]ルゼルト], [行進（古風な記法。一般的には ʃtarsert）],
 )
 
 ◆例外3　同子音の連続 \
 　同じ子音字が連続する場合、その子音字が単独でそこにある場合と同じように発音する。
 
 #pron-box(1, 3, 4,
-  [ge#strong[po]netten], [\[gepo\`neten\]], [ゲ#strong[ポー]ネテン], [人を迷わせるような],
+  [ge#strong[po]netten], [\[gepòneten\]], [ゲ#strong[ポー]ネテン], [人を迷わせるような],
 )
 
 ◆例外4　語末の有声子音 \
@@ -527,9 +527,9 @@
 
 // アクセントのある音節は、リュメウス語表記・カタカナ表記の両方で太字にする
 #pron-box(1, 3, 7, note: [※太字はアクセントのある音節（カタカナ表記ではアクセントのある箇所）を表示],
-  [pa/#strong[set]], [\[pase\`t\]], [パ#strong[ゼー]ト], [食べる（動詞）],
-  [#strong[ʃta]/rsert], [\[ʃta\`rserdt\]], [シュ#strong[ター]ルゼルト], [行進],
-  [zoih/#strong[ok]], [\[zoi:o\`k\]], [ツォイー#strong[オ]ク], [人々（#rym-raw[zoi-] (zoi-) は複数を表す接頭辞）],
+  [pa/#strong[set]], [\[pasèt\]], [パ#strong[ゼー]ト], [食べる（動詞）],
+  [#strong[ʃta]/rsert], [\[ʃtàrserdt\]], [シュ#strong[ター]ルゼルト], [行進],
+  [zoih/#strong[ok]], [\[zoi:òk\]], [ツォイー#strong[オ]ク], [人々（#rym-raw[zoi-] (zoi-) は複数を表す接頭辞）],
 )
 
 == 第4節 品詞
